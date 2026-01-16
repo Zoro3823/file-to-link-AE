@@ -16,7 +16,7 @@
 
     <link rel="stylesheet" href="https://av-botz.vercel.app/2626/style.css">
 
-    <!-- Fix: ensure the particle canvas does not block touches/clicks and sits behind UI -->
+    <!-- Fix: particle canvas behind UI and ensure controls receive pointer events -->
     <style>
       /* Put the particle canvas behind the UI and make it ignore pointer events */
       #particle-canvas {
@@ -28,20 +28,33 @@
         pointer-events: none;   /* do not intercept clicks/touches */
       }
 
-      /* Ensure player wrapper and its controls sit above the canvas and keep normal layout */
+      /*
+        Narrowly target interactive controls so we do not change stacking context
+        for every descendant (avoid .player-wrapper *).
+      */
       .player-wrapper,
-      .player-wrapper * ,
       .player-wrapper video,
-      .player-wrapper button,
-      .player-wrapper .btn,
-      .player-wrapper a,
-      /* Plyr common selectors */
       .plyr,
       .plyr__controls,
-      .plyr__controls button,
-      .plyr__control {
+      .player-wrapper button,
+      .player-wrapper a,
+      .btn-glass,
+      .btn-share,
+      .btn-telegram,
+      .btn-report,
+      .menu-btn,
+      .floating-btn,
+      .nav-drawer .menu-item {
         position: relative;
-        z-index: 10;            /* higher than the canvas */
+        z-index: 10;           /* higher than the canvas */
+        pointer-events: auto;  /* ensure they receive pointer events */
+      }
+
+      /* Make clickable controls show pointer on desktop */
+      .btn-glass,
+      .menu-btn,
+      .floating-btn {
+        cursor: pointer;
       }
     </style>
 </head>
@@ -190,6 +203,34 @@
             watermarkText: "@AV_BOTz_UPDATE",
             videoUrl: "{{ file_url }}" 
         };
+    </script>
+
+    <!-- Touch/tap fallback: make elements that use inline play_intent responsive to touches on mobile -->
+    <script>
+      document.addEventListener('DOMContentLoaded', function () {
+        document.querySelectorAll('[onclick*="play_intent"]').forEach(function (el) {
+          // If anchor has no href, give it a harmless one so it behaves like a button.
+          if (el.tagName.toLowerCase() === 'a' && !el.hasAttribute('href')) {
+            el.setAttribute('href', 'javascript:void(0)');
+          }
+
+          // Add touchstart to immediately invoke the inline onclick on touch devices.
+          el.addEventListener('touchstart', function (e) {
+            // prevent default to avoid double events and delays
+            e.preventDefault();
+            var inline = el.getAttribute('onclick');
+            if (inline) {
+              try {
+                new Function(inline)();
+              } catch (err) {
+                el.click();
+              }
+            } else {
+              el.click();
+            }
+          }, { passive: false });
+        });
+      });
     </script>
 
     <script src="https://cdn.plyr.io/3.7.8/plyr.js"></script>
