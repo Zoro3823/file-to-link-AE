@@ -21,17 +21,14 @@
       /* Put the particle canvas behind the UI and make it ignore pointer events */
       #particle-canvas {
         position: fixed;
-        inset: 0;               /* shorthand for top:0; right:0; bottom:0; left:0; */
+        inset: 0;
         width: 100%;
         height: 100%;
-        z-index: -1;            /* behind everything */
-        pointer-events: none;   /* do not intercept clicks/touches */
+        z-index: -1;
+        pointer-events: none;
       }
 
-      /*
-        Narrowly target interactive controls so we do not change stacking context
-        for every descendant (avoid .player-wrapper *).
-      */
+      /* Narrow selectors - keep interactive elements above canvas */
       .player-wrapper,
       .player-wrapper video,
       .plyr,
@@ -46,11 +43,10 @@
       .floating-btn,
       .nav-drawer .menu-item {
         position: relative;
-        z-index: 10;           /* higher than the canvas */
-        pointer-events: auto;  /* ensure they receive pointer events */
+        z-index: 10;
+        pointer-events: auto;
       }
 
-      /* Make clickable controls show pointer on desktop */
       .btn-glass,
       .menu-btn,
       .floating-btn {
@@ -108,17 +104,20 @@
 
         <div class="row g-2 mb-3 anim-entry delay-3">
             <div class="col-6">
-                <a onclick="play_intent('com.mxtech.videoplayer.ad')" class="btn-glass">
+                <!-- MX Player: package for Android, no universal scheme on iOS -->
+                <a href="{{ file_url }}" role="button" class="btn-glass" data-pkg="com.mxtech.videoplayer.ad" data-scheme="" onclick="play_intent(event,this)">
                     <i class="fa-solid fa-play"></i> MX Player
                 </a>
             </div>
             <div class="col-6">
-                <a onclick="play_intent('org.videolan.vlc')" class="btn-glass">
+                <!-- VLC: Android package and iOS supports vlc:// scheme -->
+                <a href="{{ file_url }}" role="button" class="btn-glass" data-pkg="org.videolan.vlc" data-scheme="vlc://open?url=" onclick="play_intent(event,this)">
                     <i class="fa-solid fa-cone"></i> VLC Player
                 </a>
             </div>
             <div class="col-12">
-                <a onclick="play_intent('com.playit.videoplayer')" class="btn-glass">
+                <!-- PlayIt: Android package; no standard iOS scheme known -->
+                <a href="{{ file_url }}" role="button" class="btn-glass" data-pkg="com.playit.videoplayer" data-scheme="" onclick="play_intent(event,this)">
                     <i class="fa-solid fa-circle-play"></i> PlayIt Player
                 </a>
             </div>
@@ -201,34 +200,88 @@
         window.siteConfig = {
             thumbnailUrl: "https://img.sanishtech.com/u/29b202409346d1bc163738eb0cab22fa.png",
             watermarkText: "@AV_BOTz_UPDATE",
-            videoUrl: "{{ file_url }}" 
+            videoUrl: "{{ file_url }}"
         };
     </script>
 
-    <!-- Touch/tap fallback: make elements that use inline play_intent responsive to touches on mobile -->
+    <!-- Cross-platform play_intent implementation -->
     <script>
+      // Utility detection
+      function isAndroid() {
+        return /Android/i.test(navigator.userAgent);
+      }
+      function isIOS() {
+        return /iPhone|iPad|iPod/i.test(navigator.userAgent);
+      }
+
+      // play_intent: new signature -> event, element
+      // The anchor elements include:
+      // - data-pkg: Android package name
+      // - data-scheme: optional iOS/app custom scheme prefix (e.g. "vlc://open?url=")
+      function play_intent(e, el) {
+        // Prevent the default navigation because we'll handle fallbacks ourselves
+        if (e && e.preventDefault) e.preventDefault();
+
+        var fileUrl = (window.siteConfig && window.siteConfig.videoUrl) ? window.siteConfig.videoUrl : '{{ file_url }}';
+        var pkg = el.getAttribute('data-pkg') || '';
+        var scheme = el.getAttribute('data-scheme') || '';
+
+        // Fallback to opening the file directly
+        var openFallback = function() {
+          window.location.href = fileUrl;
+        };
+
+        // On Android try intent://
+        if (isAndroid() && pkg) {
+          try {
+            // Build an intent URL that Android's Chrome understands.
+            // We strip protocol from fileUrl and append as path after intent://
+            // Example intent: intent://example.com/path#Intent;scheme=https;package=com.example;end;
+            var stripped = fileUrl.replace(/^https?:\/\//i, '');
+            var intentUrl = 'intent://' + stripped + '#Intent;scheme=https;package=' + encodeURIComponent(pkg) + ';action=android.intent.action.VIEW;end';
+            window.location = intentUrl;
+
+            // If intent does not open (app not installed), after timeout open fallback
+            setTimeout(openFallback, 1500);
+            return;
+          } catch (err) {
+            // If something goes wrong, fallback
+            openFallback();
+            return;
+          }
+        }
+
+        // On iOS try custom scheme if provided (e.g., vlc://open?url=<url>)
+        if (isIOS() && scheme) {
+          try {
+            var schemeUrl = scheme + encodeURIComponent(fileUrl);
+            // Trying to open the app via scheme
+            window.location = schemeUrl;
+            // If app not installed, after short delay open fallback
+            setTimeout(openFallback, 1200);
+            return;
+          } catch (err) {
+            openFallback();
+            return;
+          }
+        }
+
+        // For other platforms or no package/scheme available, open the file URL
+        openFallback();
+      }
+
+      // Touchstart fallback binding: ensure elements that rely on onclick work well on touch devices
       document.addEventListener('DOMContentLoaded', function () {
         document.querySelectorAll('[onclick*="play_intent"]').forEach(function (el) {
-          // If anchor has no href, give it a harmless one so it behaves like a button.
+          // give anchors without href a harmless href so they behave like buttons
           if (el.tagName.toLowerCase() === 'a' && !el.hasAttribute('href')) {
             el.setAttribute('href', 'javascript:void(0)');
           }
-
-          // Add touchstart to immediately invoke the inline onclick on touch devices.
-          el.addEventListener('touchstart', function (e) {
-            // prevent default to avoid double events and delays
-            e.preventDefault();
-            var inline = el.getAttribute('onclick');
-            if (inline) {
-              try {
-                new Function(inline)();
-              } catch (err) {
-                el.click();
-              }
-            } else {
-              el.click();
-            }
-          }, { passive: false });
+          // Add touchstart for immediate response on mobile
+          el.addEventListener('touchstart', function (evt) {
+            // Let play_intent handle preventDefault etc.
+            try { play_intent(evt, el); } catch (e) { /* ignore */ }
+          }, { passive: true });
         });
       });
     </script>
