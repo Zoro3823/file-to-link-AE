@@ -52,6 +52,34 @@
       .floating-btn {
         cursor: pointer;
       }
+
+      /* Modal for app-not-installed fallback (keeps user in control) */
+      #appFallbackModal {
+        position: fixed;
+        inset: 0;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        background: rgba(0,0,0,0.6);
+        z-index: 9999;
+      }
+      #appFallbackModal .modal-card {
+        background: #0b0b0c;
+        border-radius: 12px;
+        padding: 18px;
+        width: 92%;
+        max-width: 420px;
+        color: #fff;
+        box-shadow: 0 8px 30px rgba(0,0,0,0.6);
+        border: 1px solid rgba(255,255,255,0.04);
+      }
+      #appFallbackModal h4 { margin: 0 0 8px 0; font-weight: 700; }
+      #appFallbackModal p { margin: 0 0 12px 0; color: #cfd6db; font-size: 0.95rem; }
+      #appFallbackModal .modal-actions { display:flex; gap:8px; justify-content:flex-end; margin-top:12px; }
+      #appFallbackModal .btn { min-width: 96px; }
+      #appFallbackModal .btn-secondary { background: transparent; border: 1px solid rgba(255,255,255,0.08); color: #cfd6db; }
+      #appFallbackModal .btn-primary { background: #0ad; color: #061018; font-weight:700; }
+      @media (max-width:420px){ #appFallbackModal .modal-card{padding:14px} }
     </style>
 </head>
 
@@ -104,20 +132,38 @@
 
         <div class="row g-2 mb-3 anim-entry delay-3">
             <div class="col-6">
-                <!-- MX Player: package for Android, no universal scheme on iOS -->
-                <a href="{{ file_url }}" role="button" class="btn-glass" data-pkg="com.mxtech.videoplayer.ad" data-scheme="" onclick="play_intent(event,this)">
+                <!-- MX Player: Android package, App Store search link provided (no standard iOS scheme) -->
+                <a href="javascript:void(0)" role="button" class="btn-glass" 
+                   data-file="{{ file_url }}" 
+                   data-pkg="com.mxtech.videoplayer.ad" 
+                   data-scheme="" 
+                   data-appstore="https://apps.apple.com/search?term=mx%20player" 
+                   data-playstore="https://play.google.com/store/apps/details?id=com.mxtech.videoplayer.ad"
+                   onclick="play_intent(event,this)">
                     <i class="fa-solid fa-play"></i> MX Player
                 </a>
             </div>
             <div class="col-6">
-                <!-- VLC: Android package and iOS supports vlc:// scheme -->
-                <a href="{{ file_url }}" role="button" class="btn-glass" data-pkg="org.videolan.vlc" data-scheme="vlc://open?url=" onclick="play_intent(event,this)">
+                <!-- VLC: Android pkg + iOS scheme + direct App Store link -->
+                <a href="javascript:void(0)" role="button" class="btn-glass" 
+                   data-file="{{ file_url }}" 
+                   data-pkg="org.videolan.vlc" 
+                   data-scheme="vlc://open?url=" 
+                   data-appstore="https://apps.apple.com/app/vlc-for-mobile/id650377962" 
+                   data-playstore="https://play.google.com/store/apps/details?id=org.videolan.vlc"
+                   onclick="play_intent(event,this)">
                     <i class="fa-solid fa-cone"></i> VLC Player
                 </a>
             </div>
             <div class="col-12">
-                <!-- PlayIt: Android package; no standard iOS scheme known -->
-                <a href="{{ file_url }}" role="button" class="btn-glass" data-pkg="com.playit.videoplayer" data-scheme="" onclick="play_intent(event,this)">
+                <!-- PlayIt: Android package, App Store search link provided -->
+                <a href="javascript:void(0)" role="button" class="btn-glass" 
+                   data-file="{{ file_url }}" 
+                   data-pkg="com.playit.videoplayer" 
+                   data-scheme="" 
+                   data-appstore="https://apps.apple.com/search?term=playit" 
+                   data-playstore="https://play.google.com/store/apps/details?id=com.playit.videoplayer"
+                   onclick="play_intent(event,this)">
                     <i class="fa-solid fa-circle-play"></i> PlayIt Player
                 </a>
             </div>
@@ -174,7 +220,7 @@
          <i class="fa-solid fa-comments"></i> 💬 Need Help?
     </a>
 
-    <div id="supportPopup" class="popup-overlay">
+    <div id="supportPopup" class="popup-overlay" style="z-index:10">
         <div class="popup-content">
             <span class="close-btn" onclick="toggleSupport()">×</span>
             <h4 class="mb-3">🤝 Need Assistance?</h4>
@@ -186,7 +232,7 @@
         </div>
     </div>
 
-    <div id="securityModal" class="popup-overlay">
+    <div id="securityModal" class="popup-overlay" style="z-index:10">
         <div class="popup-content border-danger">
             <div class="text-danger display-4 mb-2"><i class="fa-solid fa-shield-halved"></i></div>
             <h4 class="text-danger">🚫 Restricted Action Detected</h4>
@@ -194,6 +240,19 @@
             <p class="small text-white-50">⚠️ Any suspicious activity may lead to temporary access restriction.</p>
             <button class="btn-glass" onclick="closeSecurity()">✅ I Understand</button>
         </div>
+    </div>
+
+    <!-- Modal shown instead of auto-download fallback -->
+    <div id="appFallbackModal" role="dialog" aria-hidden="true">
+      <div class="modal-card">
+        <h4 id="modalTitle">Open with app</h4>
+        <p id="modalMessage">We couldn't open the requested app automatically. Choose an action:</p>
+        <div class="modal-actions">
+          <button id="modalOpenBrowser" class="btn btn-secondary">Open in Browser</button>
+          <button id="modalGetApp" class="btn btn-primary">Get App</button>
+          <button id="modalCancel" class="btn btn-secondary">Cancel</button>
+        </div>
+      </div>
     </div>
 
     <script>
@@ -204,84 +263,133 @@
         };
     </script>
 
-    <!-- Cross-platform play_intent implementation -->
+    <!-- Revised play_intent: DO NOT automatically open the file URL as a fallback.
+         Instead show a modal that lets the user choose Open in Browser or Get App. -->
     <script>
-      // Utility detection
-      function isAndroid() {
-        return /Android/i.test(navigator.userAgent);
+      function isAndroid() { return /Android/i.test(navigator.userAgent); }
+      function isIOS() { return /iPhone|iPad|iPod/i.test(navigator.userAgent); }
+
+      function openWithIframe(url) {
+        var iframe = document.createElement('iframe');
+        iframe.style.display = 'none';
+        iframe.src = url;
+        document.body.appendChild(iframe);
+        setTimeout(function() { try { document.body.removeChild(iframe); } catch (e) {} }, 1500);
       }
-      function isIOS() {
-        return /iPhone|iPad|iPod/i.test(navigator.userAgent);
+
+      var fallbackTimer = null;
+      var pendingInfo = null;
+
+      function clearPending() {
+        if (fallbackTimer) { clearTimeout(fallbackTimer); fallbackTimer = null; }
+        pendingInfo = null;
       }
 
-      // play_intent: new signature -> event, element
-      // The anchor elements include:
-      // - data-pkg: Android package name
-      // - data-scheme: optional iOS/app custom scheme prefix (e.g. "vlc://open?url=")
-      function play_intent(e, el) {
-        // Prevent the default navigation because we'll handle fallbacks ourselves
-        if (e && e.preventDefault) e.preventDefault();
+      function showAppModal(fileUrl, appStoreUrl, playStoreUrl) {
+        clearPending();
+        var modal = document.getElementById('appFallbackModal');
+        var openBtn = document.getElementById('modalOpenBrowser');
+        var getBtn = document.getElementById('modalGetApp');
+        var cancelBtn = document.getElementById('modalCancel');
 
-        var fileUrl = (window.siteConfig && window.siteConfig.videoUrl) ? window.siteConfig.videoUrl : '{{ file_url }}';
-        var pkg = el.getAttribute('data-pkg') || '';
-        var scheme = el.getAttribute('data-scheme') || '';
-
-        // Fallback to opening the file directly
-        var openFallback = function() {
+        // Configure buttons
+        openBtn.onclick = function() {
+          modal.style.display = 'none';
+          // open file in browser when user explicitly chooses
           window.location.href = fileUrl;
         };
 
-        // On Android try intent://
+        // If on iOS, Get App should open App Store link; otherwise Play Store
+        if (appStoreUrl || playStoreUrl) {
+          getBtn.style.display = 'inline-block';
+          getBtn.disabled = false;
+          getBtn.onclick = function() {
+            modal.style.display = 'none';
+            if (isIOS()) {
+              if (appStoreUrl) window.location.href = appStoreUrl;
+            } else {
+              // default to Play Store if available
+              if (playStoreUrl) window.location.href = playStoreUrl;
+              else if (appStoreUrl) window.location.href = appStoreUrl;
+            }
+          };
+        } else {
+          getBtn.style.display = 'none';
+        }
+
+        cancelBtn.onclick = function() {
+          modal.style.display = 'none';
+        };
+
+        modal.style.display = 'flex';
+      }
+
+      function play_intent(e, el) {
+        if (e && e.preventDefault) e.preventDefault();
+        clearPending();
+
+        var fileUrl = el.dataset.file || (window.siteConfig && window.siteConfig.videoUrl) || '{{ file_url }}';
+        var pkg = el.dataset.pkg || '';
+        var scheme = el.dataset.scheme || '';
+        var appStore = el.dataset.appstore || '';
+        var playStore = el.dataset.playstore || '';
+
+        // If Android, attempt intent:// to open the package. If it fails, show modal (no auto-open).
         if (isAndroid() && pkg) {
           try {
-            // Build an intent URL that Android's Chrome understands.
-            // We strip protocol from fileUrl and append as path after intent://
-            // Example intent: intent://example.com/path#Intent;scheme=https;package=com.example;end;
             var stripped = fileUrl.replace(/^https?:\/\//i, '');
             var intentUrl = 'intent://' + stripped + '#Intent;scheme=https;package=' + encodeURIComponent(pkg) + ';action=android.intent.action.VIEW;end';
+            // Attempt to open intent; if app installed, it will open.
             window.location = intentUrl;
-
-            // If intent does not open (app not installed), after timeout open fallback
-            setTimeout(openFallback, 1500);
+            // If nothing happens, after timeout show modal so user chooses (do NOT auto-open file).
+            pendingInfo = { fileUrl: fileUrl, appStore: appStore, playStore: playStore };
+            fallbackTimer = setTimeout(function() {
+              if (pendingInfo) showAppModal(pendingInfo.fileUrl, pendingInfo.appStore, pendingInfo.playStore);
+            }, 1200);
             return;
           } catch (err) {
-            // If something goes wrong, fallback
-            openFallback();
+            // Show modal on error instead of auto-navigating away
+            showAppModal(fileUrl, appStore, playStore);
             return;
           }
         }
 
-        // On iOS try custom scheme if provided (e.g., vlc://open?url=<url>)
+        // If iOS and we have a scheme, try opening via iframe and then show modal (no auto-open)
         if (isIOS() && scheme) {
           try {
             var schemeUrl = scheme + encodeURIComponent(fileUrl);
-            // Trying to open the app via scheme
-            window.location = schemeUrl;
-            // If app not installed, after short delay open fallback
-            setTimeout(openFallback, 1200);
+            openWithIframe(schemeUrl);
+            pendingInfo = { fileUrl: fileUrl, appStore: appStore, playStore: playStore };
+            fallbackTimer = setTimeout(function() {
+              if (pendingInfo) showAppModal(pendingInfo.fileUrl, pendingInfo.appStore, pendingInfo.playStore);
+            }, 1000);
             return;
           } catch (err) {
-            openFallback();
+            showAppModal(fileUrl, appStore, playStore);
             return;
           }
         }
 
-        // For other platforms or no package/scheme available, open the file URL
-        openFallback();
+        // For platforms without scheme/pkg: show the modal immediately (no auto download)
+        showAppModal(fileUrl, appStore, playStore);
       }
 
-      // Touchstart fallback binding: ensure elements that rely on onclick work well on touch devices
+      // Add touchstart handlers for instant response on touch devices
       document.addEventListener('DOMContentLoaded', function () {
         document.querySelectorAll('[onclick*="play_intent"]').forEach(function (el) {
-          // give anchors without href a harmless href so they behave like buttons
+          // ensure anchor doesn't accidentally navigate
           if (el.tagName.toLowerCase() === 'a' && !el.hasAttribute('href')) {
             el.setAttribute('href', 'javascript:void(0)');
           }
-          // Add touchstart for immediate response on mobile
           el.addEventListener('touchstart', function (evt) {
-            // Let play_intent handle preventDefault etc.
-            try { play_intent(evt, el); } catch (e) { /* ignore */ }
+            try { play_intent(evt, el); } catch (err) {}
           }, { passive: true });
+        });
+
+        // Close modal when clicking outside modal-card
+        var modal = document.getElementById('appFallbackModal');
+        modal.addEventListener('click', function(ev) {
+          if (ev.target === modal) modal.style.display = 'none';
         });
       });
     </script>
